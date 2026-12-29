@@ -144,13 +144,13 @@ function vLeave() {
   ${when('s', '開始', d, me.workStart)}${when('e', '結束', d, me.workEnd)}
   <div id="pv" class="msg" aria-live="polite">計算時數中…</div>
   <label for="reason">事由</label><textarea id="reason" rows="2" maxlength="200" required></textarea>
-  <button class="primary full">送出請假單</button></form>
+  <button class="primary full">送出請假單</button>${me.boss ? `<div class="sub" style="margin-top:8px">會送給${esc(me.boss)}簽核</div>` : ''}</form>
   <h2>我的申請</h2>${me.mine.length ? me.mine.map(r => item(r, r.status === '待簽核' || (r.kind === 'leave' && r.status === '已核准' && r.start > tw()) ? `<button class="link" data-cancel="${esc(r.id)}">取消申請</button>` : '')).join('') : '<p class="sub">還沒有申請紀錄。</p>'}`;
 }
 function item(r, act, who) {
   const t = r.kind === 'leave' ? `${md(r.start)} ${hhmm(r.start)} – ${r.end.slice(0, 10) === r.start.slice(0, 10) ? '' : md(r.end) + ' '}${hhmm(r.end)},共 ${r2(r.hours)} 小時` : `${md(r.start)} ${hhmm(r.start)}`;
   return `<section class="card wrap"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${who ? esc(r.name) + ' ' : ''}${esc(r.title)}</strong>${tag(r.status)}</div>
-  <div class="num">${t}</div><div class="sub">${esc(r.reason)}</div>${r.note ? `<div class="sub">簽核意見:${esc(r.note)}</div>` : ''}${r.by ? `<div class="sub">主管簽核:${esc(r.by)}${r.hr ? ` · 人事確認:${esc(r.hr)}` : r.status === '已核准' ? ' · 等人事確認' : ''}</div>` : ''}${act}</section>`;
+  <div class="num">${t}</div><div class="sub">${esc(r.reason)}</div>${r.boss ? `<div class="sub">直屬主管:${esc(r.boss)}(你可以代簽)</div>` : ''}${r.note ? `<div class="sub">簽核意見:${esc(r.note)}</div>` : ''}${r.by ? `<div class="sub">主管簽核:${esc(r.by)}${r.hr ? ` · 人事確認:${esc(r.hr)}` : r.status === '已核准' ? ' · 等人事確認' : ''}</div>` : ''}${act}</section>`;
 }
 function vSign() {
   return (me.approver ? `<h2 style="margin-top:0">待簽核</h2>` + signList() : '') + (me.hr ? `<h2 style="margin-top:${me.approver ? 24 : 0}px">待人事確認</h2>` + (me.confirm.length ? me.confirm.map(r => item(r, `<button class="primary full" data-ok="${esc(r.id)}">${r.status === '已取消' ? '知道了,已取消' : '確認收到'}</button>`, true)).join('') : '<p class="sub">目前沒有要確認的單。</p>') : '');
@@ -177,6 +177,7 @@ function vTeam() {
   <label for="xn">姓名</label><input id="xn" value="${esc(p.name)}" required>
   <label for="xh">到職日</label><input type="date" id="xh" value="${esc(p.hire)}" required>
   <label for="xr">角色</label><select id="xr">${['員工', '主管', '人事', '管理員'].map(r => `<option ${r === p.role ? 'selected' : ''}>${r}</option>`).join('')}</select>
+  <label for="xo">直屬主管(簽核人)</label><select id="xo"><option value="">不指定,任何主管都能簽</option>${(team || []).filter(b => b.role !== '員工' && b.status !== '離職' && b.id !== p.id).map(b => `<option value="${esc(b.id)}" ${b.id === p.boss ? 'selected' : ''}>${esc(b.name)}(${esc(b.role)})</option>`).join('')}</select>
   <label for="xs">狀態</label><select id="xs">${['在職', '離職'].map(r => `<option ${r === p.status ? 'selected' : ''}>${r}</option>`).join('')}</select>
   <div class="pair" style="margin-top:0"><div><label for="xa">個人上班時間</label><input type="time" id="xa" value="${esc(p.ws)}"></div><div><label for="xb">個人下班時間</label><input type="time" id="xb" value="${esc(p.we)}"></div></div>
   <div class="sub">跟公司時間一樣就留空。</div>
@@ -265,7 +266,7 @@ document.addEventListener('submit', e => {
     toast(`${who.name}的特休已改為 ${who.balance.left} 小時(${r.diff > 0 ? '+' : ''}${r.diff})`);
   });
   if (e.target.id === 'empForm') run(b, async () => {
-    const n = !!who.isNew, r = await api('empSave', { isNew: n, id: n ? $('#xi').value : who.id, name: $('#xn').value, hire: $('#xh').value, role: $('#xr').value, status: $('#xs').value, remote: $('#xm').checked, flex: $('#xf').checked, ws: $('#xa').value, we: $('#xb').value });
+    const n = !!who.isNew, r = await api('empSave', { isNew: n, id: n ? $('#xi').value : who.id, name: $('#xn').value, hire: $('#xh').value, role: $('#xr').value, boss: $('#xo').value, status: $('#xs').value, remote: $('#xm').checked, flex: $('#xf').checked, ws: $('#xa').value, we: $('#xb').value });
     who = null; await load(); render(); toast(n ? `已新增,綁定碼 ${r.code}` : '已儲存');
   });
   if (e.target.id === 'bindForm') run(b, async () => { await api('bind', { empId: $('#bid').value, code: $('#bcode').value }); await load(); render(); toast('綁定完成'); });
@@ -306,7 +307,7 @@ function demoLeave(q) {
 function demoBal() { const p = D.mine.filter(r => r.title === '特休' && r.status === '待簽核').reduce((a, r) => a + r.hours, 0); return { days: 10, total: 80, adjust: 0, used: D.used, pending: p, left: 80 - D.used - p, start: tw().slice(0, 4) + '-04-01', end: (+tw().slice(0, 4) + 1) + '-03-31', dayHours: 8 }; }
 async function demo(a, q) {
   await new Promise(r => setTimeout(r, 150)); const now = tw(Date.now()), l = D.punches[D.punches.length - 1];
-  if (a === 'me') return { now, id: 'DEMO', name: '示範' + D.role, role: D.role, remote: false, approver: D.role !== '員工', hr: D.role === '人事' || D.role === '管理員', admin: D.role === '人事' || D.role === '管理員', open: l && !l.out ? l.in : '', today: D.punches, balance: demoBal(), types: ['特休', '事假', '家庭照顧假', '病假', '生理假', '婚假', '喪假', '公假'], workStart: '08:30', workEnd: '17:30', mine: D.mine, pending: D.role !== '員工' ? D.pending : [], confirm: D.role === '人事' || D.role === '管理員' ? D.confirm : [] };
+  if (a === 'me') return { now, id: 'DEMO', name: '示範' + D.role, role: D.role, boss: '示範主管', remote: false, approver: D.role !== '員工', hr: D.role === '人事' || D.role === '管理員', admin: D.role === '人事' || D.role === '管理員', open: l && !l.out ? l.in : '', today: D.punches, balance: demoBal(), types: ['特休', '事假', '家庭照顧假', '病假', '生理假', '婚假', '喪假', '公假'], workStart: '08:30', workEnd: '17:30', mine: D.mine, pending: D.role !== '員工' ? D.pending : [], confirm: D.role === '人事' || D.role === '管理員' ? D.confirm : [] };
   if (a === 'punch') { if (q.type === '上班') D.punches.push({ in: now, out: '' }); else if (l && !l.out) l.out = now; else D.punches.push({ in: '', out: now }); return { time: now, type: q.type, place: '公司' }; }
   if (a === 'leavePreview') return demoLeave(q);
   if (a === 'leaveSubmit') { const r = demoLeave(q); D.mine.unshift({ kind: 'leave', id: 'M' + D.seq++, title: q.type, start: q.start + ':00', end: q.end + ':00', hours: r.hours, reason: q.reason, status: '待簽核' }); return r; }
