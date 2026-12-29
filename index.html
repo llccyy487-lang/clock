@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>打卡請假</title>
 <meta name="claude:search" content="手機版員工打卡請假 app 示範。可以打上下班卡、申請請假並自動算時數、看特休剩餘時數、補卡、查每月出勤紀錄,主管可簽核。">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com">
+<link rel="preconnect" href="https://static.line-scdn.net">
 <style>
 :root{--bg:#f3f6f3;--card:#fff;--ink:#16251d;--sub:#56665d;--line:#d8e0da;--main:#1c6b47;--on:#fff;--soft:#e0eee5;--warn:#9a4a10;--warnbg:#fbeadb;--bad:#a92f2a}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1713;--card:#18231d;--ink:#e8f0eb;--sub:#a0b0a6;--line:#2d3b33;--main:#6fcb9b;--on:#0b2116;--soft:#203a2c;--warn:#f3b27e;--warnbg:#3a2716;--bad:#f0918b}}
@@ -62,7 +65,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbxPPkRR2Jbt2ThJj-IuW8gq
 const DEMO = !LIFF_ID || !API_URL;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let me = null, tab = 'punch', month = '', offset = 0, busy = false, team = null, who = null, toastTimer, previewSeq = 0;
+let me = null, tab = 'punch', month = '', offset = 0, busy = false, team = null, who = null, toastTimer, previewSeq = 0, fresh = null;
 const pad = n => String(n).padStart(2, '0');
 const tw = (ms = Date.now() + offset) => new Date(ms + 288e5).toISOString().replace('T', ' ').slice(0, 19);
 const r2 = n => Math.round(n * 100) / 100;
@@ -82,12 +85,13 @@ async function api(action, body = {}) {
   if (DEMO) return demo(action, body);
   let r;
   try {
-    r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ ...body, action, token: liff.getAccessToken() }) }).then(x => x.json());
+    r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ ...body, action, me: !['me', 'leavePreview', 'team', 'history'].includes(action), token: liff.getAccessToken() }) }).then(x => x.json());
   } catch (e) { throw new Error('連線失敗,請檢查網路後查看紀錄,確認有沒有成功'); }
   if (!r.ok) {
     if (r.code === 'LOGIN' && !liff.isInClient()) { liff.logout(); liff.login({ redirectUri: location.href }); }
     throw Object.assign(new Error(r.error), { code: r.code });
   }
+  if (r.me) fresh = r.me;
   return r.data;
 }
 async function run(btn, fn) {
@@ -98,7 +102,7 @@ async function run(btn, fn) {
   finally { busy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = old; } }
 }
 async function load() {
-  me = await api('me');
+  me = fresh || await api('me'); fresh = null;
   offset = Date.parse(me.now.replace(' ', 'T') + '+08:00') - Date.now();
   month = month || me.now.slice(0, 7);
 }
@@ -238,7 +242,8 @@ document.addEventListener('click', e => {
   if (d.tab) { if (busy) return; tab = d.tab; who = null; render(); scrollTo(0, 0); if (!DEMO) { const t = tab; if (t === 'sign' || t === 'punch') load().then(() => { if (tab === t && !busy && !$('#fixForm') && !document.activeElement.matches('input')) render(); }).catch(() => {}); } }
   if (d.punch) run(b, async () => {
     let pos = {};
-    if (!DEMO) { try { pos = await getPos(); } catch (x) { if (!me.remote) throw x; } }
+    if (!DEMO) { b.textContent = '定位中…'; try { pos = await getPos(); } catch (x) { if (!me.remote) throw x; } }
+    b.textContent = '打卡中…';
     const r = await api('punch', { type: d.punch, ...pos });
     toast(`${r.type}打卡成功 ${hhmm(r.time)}(${r.place})`);
     await load(); render();
