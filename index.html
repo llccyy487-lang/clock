@@ -27,7 +27,9 @@ button:disabled{opacity:.45;cursor:default}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
 label{display:block;font-size:14px;color:var(--sub);margin:12px 0 4px}
 input,select,textarea{width:100%;min-width:0;min-height:48px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px 12px}
-.when{display:grid;grid-template-columns:3fr 2fr;gap:8px}
+.when{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px}
+/* iPhone 的日期欄位有固定最小寬度,會超出框框 */
+input[type=date],input[type=time],input[type=month]{-webkit-appearance:none;appearance:none;max-width:100%;padding-left:8px;padding-right:8px}
 .row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .num{font-variant-numeric:tabular-nums}
@@ -69,6 +71,11 @@ const md = s => +s.slice(5, 7) + '/' + +s.slice(8, 10);
 const roleSel = () => `<select id="demoRole" aria-label="示範角色">${['員工', '主管', '人事', '管理員'].map(r => `<option ${r === D.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
 const tag = s => `<span class="tag ${s === '已核准' || s === '已取消' ? '' : 'w'}">${esc(s)}</span>`;
 
+function waited(r) {
+  if (r.status !== '待簽核' || !r.at) return '';
+  const n = Math.round((Date.parse(tw().slice(0, 10)) - Date.parse(r.at.slice(0, 10))) / 864e5);
+  return `<div class="${n >= 2 ? 'msg w' : 'sub'}">${n > 0 ? `已等 ${n} 天` : '今天送出'}</div>`;
+}
 function toast(t) { const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => e.hidden = true, 5000); }
 
 async function api(action, body = {}) {
@@ -150,14 +157,18 @@ function vLeave() {
 function item(r, act, who) {
   const t = r.kind === 'leave' ? `${md(r.start)} ${hhmm(r.start)} – ${r.end.slice(0, 10) === r.start.slice(0, 10) ? '' : md(r.end) + ' '}${hhmm(r.end)},共 ${r2(r.hours)} 小時` : `${md(r.start)} ${hhmm(r.start)}`;
   return `<section class="card wrap"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${who ? esc(r.name) + ' ' : ''}${esc(r.title)}</strong>${tag(r.status)}</div>
-  <div class="num">${t}</div><div class="sub">${esc(r.reason)}</div>${r.boss ? `<div class="sub">直屬主管:${esc(r.boss)}(你可以代簽)</div>` : ''}${r.note ? `<div class="sub">簽核意見:${esc(r.note)}</div>` : ''}${r.by ? `<div class="sub">主管簽核:${esc(r.by)}${r.hr ? ` · 人事確認:${esc(r.hr)}` : r.status === '已核准' ? ' · 等人事確認' : ''}</div>` : ''}${act}</section>`;
+  <div class="num">${t}</div><div class="sub">${esc(r.reason)}</div>${r.boss ? `<div class="sub">直屬主管:${esc(r.boss)}(你可以代簽)</div>` : ''}${r.note ? `<div class="sub">簽核意見:${esc(r.note)}</div>` : ''}${r.by ? `<div class="sub">主管簽核:${esc(r.by)}${r.hr ? ` · 人事確認:${esc(r.hr)}` : r.status === '已核准' ? ' · 等人事確認' : ''}</div>` : ''}${waited(r)}${act}</section>`;
 }
 function vSign() {
   return (me.approver ? `<h2 style="margin-top:0">待簽核</h2>` + signList() : '') + (me.hr ? `<h2 style="margin-top:${me.approver ? 24 : 0}px">待人事確認</h2>` + (me.confirm.length ? me.confirm.map(r => item(r, `<button class="primary full" data-ok="${esc(r.id)}">${r.status === '已取消' ? '知道了,已取消' : '確認收到'}</button>`, true)).join('') : '<p class="sub">目前沒有要確認的單。</p>') : '');
 }
 function signList() {
   return (me.pending.length ? me.pending.map(r => item(r,
-    `<label for="n${esc(r.id)}">簽核意見(退回必填)</label><input id="n${esc(r.id)}" maxlength="200"><div class="pair"><button data-no="${esc(r.id)}">退回</button><button class="primary" data-yes="${esc(r.id)}">核准</button></div>`, true)).join('') : '<p class="sub">目前沒有要簽的單。</p>');
+    `<label for="n${esc(r.id)}">簽核意見(退回必填)</label><input id="n${esc(r.id)}" maxlength="200"><div class="pair"><button data-no="${esc(r.id)}">退回</button><button class="primary" data-yes="${esc(r.id)}">核准</button></div>`, true)).join('') : '<p class="sub">目前沒有要你簽的單。</p>') + ownList();
+}
+function ownList() {
+  const own = me.mine.filter(r => r.status === '待簽核');
+  return own.length ? `<h2>我送出的,等別人簽</h2><p class="sub" style="margin-top:0">不能簽自己的單,由${me.boss ? esc(me.boss) : '主管'}簽核。</p>` + own.map(r => item(r, '')).join('') : '';
 }
 function vLog() { return `<label for="month" style="margin-top:0">月份</label><input type="month" id="month" value="${month}"><div id="log" style="margin-top:12px"><p class="sub">載入中…</p></div>`; }
 function vTeam() {
@@ -286,7 +297,7 @@ setInterval(() => { const c = $('#clock'); if (c) { const n = tw(); c.textConten
 
 /* ---------- 示範資料(沒填 LIFF_ID 時使用) ---------- */
 const D = { role: '管理員', confirm: [{ kind: 'leave', id: 'P0', name: '陳小美', title: '特休', start: '2027-01-08 08:30:00', end: '2027-01-08 17:30:00', hours: 8, reason: '家裡有事', status: '已核准', by: '主管' }], punches: [], mine: [], seq: 1, used: 16,
-  pending: [{ kind: 'leave', id: 'P1', name: '王小明', title: '事假', start: '', end: '', hours: 4, reason: '到銀行辦事', status: '待簽核' }, { kind: 'fix', id: 'P2', name: '林小華', title: '補下班卡', start: '', reason: '手機沒電', status: '待簽核' }] };
+  pending: [{ kind: 'leave', id: 'P1', name: '王小明', title: '事假', start: '', end: '', hours: 4, reason: '到銀行辦事', status: '待簽核', at: tw(Date.now() - 3 * 864e5) }, { kind: 'fix', id: 'P2', name: '林小華', title: '補下班卡', start: '', reason: '手機沒電', status: '待簽核', at: tw(Date.now()) }] };
 { const t = tw().slice(0, 10); D.pending[0].start = t + ' 13:00:00'; D.pending[0].end = t + ' 17:00:00'; D.pending[1].start = tw(Date.now() - 864e5).slice(0, 10) + ' 17:32:00'; }
 D.team = [['T1', '王小明', '員工', 40], ['T2', '林小華', '員工', 64], ['T3', '陳小美', '人事', 72]].map(([id, name, role, left], i) => ({ id, name, role, status: '在職', first: i < 2 ? tw().slice(0, 10) + ` 08:2${i + 4}:00` : '', last: '', leaveNames: '', bound: i < 2, code: i < 2 ? '' : 'DEMO9999', hire: '2024-04-01', remote: i === 1, flex: i === 1, balance: { days: 10, total: 80, adjust: 0, used: 80 - left, pending: 0, left, start: '2026-04-01', end: '2027-03-31', dayHours: 8 } }));
 const wd = d => ![0, 6].includes(new Date(d).getUTCDay());
@@ -310,8 +321,8 @@ async function demo(a, q) {
   if (a === 'me') return { now, id: 'DEMO', name: '示範' + D.role, role: D.role, boss: '示範主管', remote: false, approver: D.role !== '員工', hr: D.role === '人事' || D.role === '管理員', admin: D.role === '人事' || D.role === '管理員', open: l && !l.out ? l.in : '', today: D.punches, balance: demoBal(), types: ['特休', '事假', '家庭照顧假', '病假', '生理假', '婚假', '喪假', '公假'], workStart: '08:30', workEnd: '17:30', mine: D.mine, pending: D.role !== '員工' ? D.pending : [], confirm: D.role === '人事' || D.role === '管理員' ? D.confirm : [] };
   if (a === 'punch') { if (q.type === '上班') D.punches.push({ in: now, out: '' }); else if (l && !l.out) l.out = now; else D.punches.push({ in: '', out: now }); return { time: now, type: q.type, place: '公司' }; }
   if (a === 'leavePreview') return demoLeave(q);
-  if (a === 'leaveSubmit') { const r = demoLeave(q); D.mine.unshift({ kind: 'leave', id: 'M' + D.seq++, title: q.type, start: q.start + ':00', end: q.end + ':00', hours: r.hours, reason: q.reason, status: '待簽核' }); return r; }
-  if (a === 'fixSubmit') { if (q.time > now) throw new Error('不能補未來的卡'); D.mine.unshift({ kind: 'fix', id: 'M' + D.seq++, title: '補' + q.type + '卡', start: q.time + ':00', reason: q.reason, status: '待簽核' }); return {}; }
+  if (a === 'leaveSubmit') { const r = demoLeave(q); D.mine.unshift({ kind: 'leave', id: 'M' + D.seq++, title: q.type, start: q.start + ':00', end: q.end + ':00', hours: r.hours, reason: q.reason, status: '待簽核', at: now }); return r; }
+  if (a === 'fixSubmit') { if (q.time > now) throw new Error('不能補未來的卡'); D.mine.unshift({ kind: 'fix', id: 'M' + D.seq++, title: '補' + q.type + '卡', start: q.time + ':00', reason: q.reason, status: '待簽核', at: now }); return {}; }
   if (a === 'cancel') { D.mine.find(r => r.id === q.id).status = '已取消'; return {}; }
   if (a === 'decide') { if (!q.approve && !q.note.trim()) throw new Error('退回請填寫原因'); const x = D.pending.find(r => r.id === q.id); D.pending = D.pending.filter(r => r !== x); if (q.approve) D.confirm.push({ ...x, status: '已核准', by: '示範' + D.role, note: q.note }); return { status: q.approve ? '已核准' : '已退回' }; }
   if (a === 'hrConfirm') { D.confirm = D.confirm.filter(r => r.id !== q.id); return {}; }
